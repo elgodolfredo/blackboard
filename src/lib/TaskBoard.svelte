@@ -17,9 +17,16 @@
   let modifiedPositionGroup = $state({x: 0, y: 0})
   let hasDragged = $state(false)
 
-  function handleGroupMouseDown(groupId: string, e: MouseEvent): void {
+  const DRAG_THRESHOLD_PX = 4
+  let dragStart = { x: 0, y: 0 }
+  let dragHandleElement: Element | null = null
+
+  function handleGroupPointerDown(groupId: string, e: PointerEvent): void {
+    if (e.button !== 0) return
     draggedGroupId = groupId
     hasDragged = false
+    dragStart = { x: e.clientX, y: e.clientY }
+    dragHandleElement = e.currentTarget as Element
     const group = appState.groups.find((g) => g.id === groupId)
     if (group) {
       dragOffset = {
@@ -29,10 +36,24 @@
     }
   }
 
-  function handleMouseMove(e: MouseEvent): void {
+  function handlePointerMove(e: PointerEvent): void {
     if (!draggedGroupId) return
+    // Released outside the board before the drag started
+    if (e.buttons === 0) {
+      handlePointerUp()
+      return
+    }
 
-    hasDragged = true
+    if (!hasDragged) {
+      // Ignore tiny movements so taps still reach buttons in the header
+      const dx = e.clientX - dragStart.x
+      const dy = e.clientY - dragStart.y
+      if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return
+      hasDragged = true
+      // Keep receiving events even if the pointer leaves the header/board
+      dragHandleElement?.setPointerCapture(e.pointerId)
+    }
+
     modifiedPositionGroup = {
       x: e.clientX - dragOffset.x,
       y: e.clientY - dragOffset.y,
@@ -42,8 +63,8 @@
     if (!foundGroup) return
     onUpdateGroupPosition({ ...foundGroup, position: modifiedPositionGroup })
   }
-  
-  function handleMouseUp(): void {
+
+  function handlePointerUp(): void {
     if (draggedGroupId) {
       if (hasDragged) {
         const updatedGroups = appState.groups.map((g) => {
@@ -59,24 +80,82 @@
       }
       draggedGroupId = null
       hasDragged = false
+      dragHandleElement = null
       modifiedPositionGroup = {x: 0, y: 0}
+    }
+  }
+
+  function openContextMenuAt(clientX: number, clientY: number): void {
+    // Get the board container's position to calculate relative coordinates
+    if (boardElement) {
+      const rect = boardElement.getBoundingClientRect()
+      contextMenu = {
+        x: clientX - rect.left,
+        y: clientY - rect.top
+      }
+    } else {
+      contextMenu = { x: clientX, y: clientY }
     }
   }
 
   function handleContextMenu(e: MouseEvent): void {
     e.preventDefault()
     e.stopPropagation()
-    
-    // Get the board container's position to calculate relative coordinates
-    if (boardElement) {
-      const rect = boardElement.getBoundingClientRect()
-      contextMenu = { 
-        x: e.clientX - rect.left,
-        y: e.clientY - rect.top
-      }
-    } else {
-      contextMenu = { x: e.clientX, y: e.clientY }
+    openContextMenuAt(e.clientX, e.clientY)
+  }
+
+  // Long press (touch) opens the same menu as right-click, for mobile
+  const LONG_PRESS_MS = 500
+  const LONG_PRESS_MOVE_TOLERANCE_PX = 10
+  let longPressTimer: ReturnType<typeof setTimeout> | null = null
+  let longPressStart = { x: 0, y: 0 }
+  let ignoreNextClick = false
+
+  function cancelLongPress(): void {
+    if (longPressTimer) {
+      clearTimeout(longPressTimer)
+      longPressTimer = null
     }
+  }
+
+  function handleBoardPointerDown(e: PointerEvent): void {
+    ignoreNextClick = false
+    if (e.pointerType === 'mouse') return
+    // Only on empty board space, not inside a group or the menu itself
+    const target = e.target as Element
+    if (target.closest('.group-wrapper, .context-menu')) return
+
+    cancelLongPress()
+    longPressStart = { x: e.clientX, y: e.clientY }
+    const { clientX, clientY } = e
+    longPressTimer = setTimeout(() => {
+      longPressTimer = null
+      ignoreNextClick = true
+      openContextMenuAt(clientX, clientY)
+    }, LONG_PRESS_MS)
+  }
+
+  function handleBoardPointerMove(e: PointerEvent): void {
+    if (longPressTimer) {
+      const dx = e.clientX - longPressStart.x
+      const dy = e.clientY - longPressStart.y
+      if (Math.hypot(dx, dy) > LONG_PRESS_MOVE_TOLERANCE_PX) cancelLongPress()
+    }
+    handlePointerMove(e)
+  }
+
+  function handleBoardPointerUp(): void {
+    cancelLongPress()
+    handlePointerUp()
+  }
+
+  function handleBoardClick(): void {
+    // The click that follows a long press must not close the menu it opened
+    if (ignoreNextClick) {
+      ignoreNextClick = false
+      return
+    }
+    handleCloseContextMenu()
   }
 
   function handleAddGroup(): void {
@@ -122,14 +201,15 @@
   role="main"
   bind:this={boardElement}
   oncontextmenu={handleContextMenu}
-  onmousemove={handleMouseMove}
-  onmouseup={handleMouseUp}
-  onmouseleave={handleMouseUp}
-  onclick={handleCloseContextMenu}
+  onpointerdown={handleBoardPointerDown}
+  onpointermove={handleBoardPointerMove}
+  onpointerup={handleBoardPointerUp}
+  onpointercancel={handleBoardPointerUp}
+  onclick={handleBoardClick}
 >
   {#if appState.groups.length === 0}
     <div class="empty-state">
-      Right-click anywhere to create a group
+      Right-click or long-press anywhere to create a group
     </div>
   {/if}
 
@@ -145,7 +225,7 @@
         onUpdateGroup={(updatedGroup) =>
           handleUpdateGroup(group.id, updatedGroup)}
         onDeleteGroup={() => handleDeleteGroup(group.id)}
-        onHeaderMouseDown={(e) => handleGroupMouseDown(group.id, e)}
+        onHeaderPointerDown={(e) => handleGroupPointerDown(group.id, e)}
       />
     </div>
   {/each}
@@ -170,6 +250,8 @@
     min-height: 100vh;
     background-color: var(--bg-primary);
     user-select: none;
+    -webkit-user-select: none;
+    -webkit-touch-callout: none;
     overflow: auto;
   }
 

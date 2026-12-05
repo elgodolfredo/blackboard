@@ -15,10 +15,10 @@
     isBeingDragged: boolean
     onUpdateGroup: (group: TaskGroupType) => void
     onDeleteGroup: () => void
-    onHeaderMouseDown?: (e: MouseEvent) => void
+    onHeaderPointerDown?: (e: PointerEvent) => void
   }
 
-  let { group, isBeingDragged, onUpdateGroup, onDeleteGroup, onHeaderMouseDown }: Props = $props()
+  let { group, isBeingDragged, onUpdateGroup, onDeleteGroup, onHeaderPointerDown }: Props = $props()
 
   let selectedTask: Task | null = $state(null)
   let isModalOpen: boolean = $state(false)
@@ -205,7 +205,7 @@
   oncontextmenu={(e) => e.stopPropagation()}
   style="background-color: {getColors().bg}; color: {getColors().text}; border-color: {currentTheme === 'dark' ? getColors().border : 'var(--border-color)'}; box-shadow: {currentTheme === 'dark' ? '0 6px 18px rgba(0, 0, 0, 0.2)' : 'none'};"
 >
-  <div class="group-header" onmousedown={onHeaderMouseDown}>
+  <div class="group-header" onpointerdown={onHeaderPointerDown}>
     {#if isEditingTitle}
       <input
         type="text"
@@ -219,7 +219,7 @@
           }
         }}
         autofocus
-        onmousedown={(e) => e.stopPropagation()}
+        onpointerdown={(e) => e.stopPropagation()}
       />
       <div class="title-actions">
         <button onclick={handleSaveTitle} class="save-btn" title="Save">
@@ -234,11 +234,11 @@
         {group.title}
       </button>
       <div class="menu-container" bind:this={menuContainerRef}>
-        <button onclick={handleMenuClick} onmousedown={(e) => e.stopPropagation()} class="menu-btn" title="Menu">
+        <button onclick={handleMenuClick} onpointerdown={(e) => e.stopPropagation()} class="menu-btn" title="Menu">
           ⋯
         </button>
         {#if isMenuOpen}
-          <div class="menu-dropdown" role="menu" tabindex="0" onclick={(e) => e.stopPropagation()} onmousedown={(e) => e.stopPropagation()}>
+          <div class="menu-dropdown" role="menu" tabindex="0" onclick={(e) => e.stopPropagation()} onpointerdown={(e) => e.stopPropagation()}>
              {#if isColorPickerOpen}
                 <div class="color-picker" role="group" aria-label="Color options">
                   {#each colorThemeOptions as colorTheme (colorTheme)}
@@ -296,7 +296,7 @@
           handleAddTask()
         }
       }}
-      onmousedown={(e) => e.stopPropagation()}
+      onpointerdown={(e) => e.stopPropagation()}
     />
   </div>
 </div>
@@ -332,6 +332,7 @@
     align-items: center;
     margin-bottom: 1rem;
     user-select: none;
+    touch-action: none;
     cursor: grab;
   }
 
