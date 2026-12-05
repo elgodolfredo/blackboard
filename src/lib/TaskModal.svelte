@@ -14,26 +14,17 @@
 
   let editTitle: string = $state(task.title)
   let editDescription: string = $state(task.description)
-  let isEditing: boolean = $state(false)
-
-  function handleEdit(): void {
-    isEditing = true
-  }
+  let editCompleted: boolean = $state(task.completed)
 
   function handleSave(): void {
     const updatedTask: Task = {
       ...task,
-      title: editTitle,
+      title: editTitle.trim() || task.title,
       description: editDescription,
+      completed: editCompleted,
     }
     onUpdate(updatedTask)
-    isEditing = false
-  }
-
-  function handleCancel(): void {
-    editTitle = task.title
-    editDescription = task.description
-    isEditing = false
+    onClose()
   }
 
   async function handleDeleteClick(): Promise<void> {
@@ -50,84 +41,70 @@
     }
   }
 
+  function handleKeydown(e: KeyboardEvent): void {
+    if (e.key === 'Escape') onClose()
+  }
+
   $effect(() => {
     if (isOpen) {
       editTitle = task.title
       editDescription = task.description
+      editCompleted = task.completed
     }
   })
 </script>
 
 {#if isOpen}
   <div class="modal-overlay" role="presentation" onclick={onClose}>
-    <div class="modal-content" role="dialog" aria-modal="true" tabindex="0" onclick={(e) => e.stopPropagation()}>
-      {#if isEditing}
-        <div class="modal-header">
-          <h2>Edit Task</h2>
-          <button onclick={onClose} class="close-btn">×</button>
+    <div
+      class="modal-content"
+      role="dialog"
+      aria-modal="true"
+      tabindex="0"
+      onclick={(e) => e.stopPropagation()}
+      onkeydown={handleKeydown}
+    >
+      <div class="modal-header">
+        <h2>Edit Task</h2>
+        <button onclick={onClose} class="close-btn">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-group">
+          <label for="title">Title</label>
+          <!-- svelte-ignore a11y_autofocus -->
+          <input
+            id="title"
+            type="text"
+            bind:value={editTitle}
+            placeholder="Task title"
+            autofocus
+          />
         </div>
-        <div class="modal-body">
-          <div class="form-group">
-            <label for="title">Title</label>
-            <input
-              id="title"
-              type="text"
-              bind:value={editTitle}
-              placeholder="Task title"
-            />
-          </div>
-          <div class="form-group">
-            <label for="description">Description</label>
-            <textarea
-              id="description"
-              bind:value={editDescription}
-              placeholder="Task description"
-              rows="6"
-            ></textarea>
-          </div>
+        <div class="form-group">
+          <label for="description">Description</label>
+          <textarea
+            id="description"
+            bind:value={editDescription}
+            rows="6"
+          ></textarea>
         </div>
-        <div class="modal-footer">
+        <label class="task-status">
+          <input type="checkbox" bind:checked={editCompleted} />
+          <span>Completed</span>
+        </label>
+        <div class="task-created">
+          Created: {new Date(task.createdAt).toLocaleString()}
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button onclick={handleDeleteClick} class="btn btn-danger" title="Delete task">
+          <i class="fas fa-trash"></i> Delete
+        </button>
+        <div class="footer-actions">
+          <button onclick={onClose} class="btn btn-secondary">Cancel</button>
           <button onclick={handleSave} class="btn btn-primary">Save</button>
-          <button onclick={handleCancel} class="btn btn-secondary">
-            Cancel
-          </button>
         </div>
-      {:else}
-        <div class="modal-header">
-          <h2>{task.title}</h2>
-          <button onclick={onClose} class="close-btn">×</button>
-        </div>
-        <div class="modal-body">
-          <div class="task-status">
-            <input
-              type="checkbox"
-              checked={task.completed}
-              onchange={(e: Event) => {
-                const target = e.target as HTMLInputElement
-                const updated = {
-                  ...task,
-                  completed: target.checked,
-                }
-                onUpdate(updated)
-              }}
-            />
-            <span>{task.completed ? 'Completed' : 'Pending'}</span>
-          </div>
-          <div class="task-created">
-            Created: {new Date(task.createdAt).toLocaleString()}
-          </div>
-          <div class="task-description">
-            <h3>Description</h3>
-            <p>{task.description || '(No description)'}</p>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button onclick={handleEdit} class="btn btn-primary">Edit</button>
-          <button onclick={handleDeleteClick} class="btn btn-danger">
-            Delete
-          </button>
-        </div>
-      {/if}
+      </div>
     </div>
   </div>
 {/if}
@@ -197,7 +174,12 @@
     border-top: 1px solid var(--border-color);
     display: flex;
     gap: 0.5rem;
-    justify-content: flex-end;
+    justify-content: space-between;
+  }
+
+  .footer-actions {
+    display: flex;
+    gap: 0.5rem;
   }
 
   .form-group {
@@ -228,24 +210,14 @@
     align-items: center;
     gap: 0.5rem;
     margin-bottom: 1rem;
+    cursor: pointer;
+    color: var(--text-primary);
   }
 
   .task-created {
     font-size: 0.875rem;
     color: var(--text-secondary);
     margin-bottom: 1rem;
-  }
-
-  .task-description h3 {
-    margin: 0 0 0.5rem 0;
-    color: var(--text-primary);
-  }
-
-  .task-description p {
-    margin: 0;
-    white-space: pre-wrap;
-    word-break: break-word;
-    color: var(--text-primary);
   }
 
   .btn {
@@ -260,6 +232,15 @@
 
   .btn:hover {
     background-color: var(--bg-tertiary);
+  }
+
+  .btn-danger {
+    border-color: var(--error-text);
+    color: var(--error-text);
+  }
+
+  .btn-danger:hover {
+    background-color: var(--error-bg);
   }
 
 
