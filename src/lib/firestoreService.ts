@@ -24,6 +24,7 @@ import type {
   InviteRole,
   PublicProfile,
   Task,
+  TaskAttachment,
   TaskGroup,
   UserProfile,
 } from './types'
@@ -79,8 +80,25 @@ function toGroupDoc(group: TaskGroup, order: number): GroupDoc {
       description: t.description ?? '',
       completed: !!t.completed,
       createdAt: t.createdAt ?? Date.now(),
+      // Firestore rejects `undefined`: only include the field when there is something
+      ...(t.attachments?.length ? { attachments: t.attachments.map(toAttachmentDoc) } : {}),
     })),
     order,
+  }
+}
+
+function toAttachmentDoc(a: TaskAttachment): TaskAttachment {
+  return {
+    id: a.id,
+    path: a.path,
+    url: a.url,
+    name: a.name ?? '',
+    contentType: a.contentType ?? '',
+    size: a.size ?? 0,
+    ...(a.width ? { width: a.width } : {}),
+    ...(a.height ? { height: a.height } : {}),
+    uploadedBy: a.uploadedBy,
+    createdAt: a.createdAt ?? Date.now(),
   }
 }
 

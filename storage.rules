@@ -1,0 +1,33 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Board membership is read from Firestore (cross-service rules).
+    // The first deploy asks to grant Storage the IAM role needed for this.
+    function board(boardId) {
+      return firestore.get(/databases/(default)/documents/boards/$(boardId)).data;
+    }
+    function signedIn() { return request.auth != null; }
+    function canRead(boardId) {
+      return signedIn() && request.auth.uid in board(boardId).get('memberIds', []);
+    }
+    function canWrite(boardId) {
+      return signedIn()
+        && board(boardId).get('members', {}).get(request.auth.uid, null) in ['owner', 'editor'];
+    }
+
+    // Task image attachments
+    match /boards/{boardId}/tasks/{taskId}/{fileId} {
+      allow read: if canRead(boardId);
+      allow create: if canWrite(boardId)
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(png|jpeg|webp|gif)');
+      allow update: if false;
+      allow delete: if canWrite(boardId);
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

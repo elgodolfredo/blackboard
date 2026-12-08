@@ -1,9 +1,25 @@
+export interface TaskAttachment {
+  id: string
+  // Object path in Storage: boards/{boardId}/tasks/{taskId}/{id}
+  path: string
+  // Download URL (token-based: anyone holding it can read the file)
+  url: string
+  name: string
+  contentType: string
+  size: number
+  width?: number
+  height?: number
+  uploadedBy: string
+  createdAt: number
+}
+
 export interface Task {
   id: string
   title: string
   description: string
   completed: boolean
   createdAt: number
+  attachments?: TaskAttachment[]
 }
 
 export type ColorTheme = 'white' | 'red' | 'orange' | 'yellow' | 'green' | 'blue' | 'purple' | 'pink'
