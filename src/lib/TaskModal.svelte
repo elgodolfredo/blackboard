@@ -231,7 +231,7 @@
                       onclick={() => handleRemoveAttachment(attachment)}
                       title="Remove image"
                       aria-label="Remove {attachment.name}"
-                    >×</button>
+                    ><i class="fas fa-xmark"></i></button>
                   {/if}
                 </div>
               {/each}
@@ -444,19 +444,32 @@
     object-fit: cover;
   }
 
+  /* Overrides the global `button` styles in app.css (padding, border, hover) */
   .attachment-remove {
     position: absolute;
-    top: 2px;
-    right: 2px;
+    top: 4px;
+    right: 4px;
     width: 1.5rem;
     height: 1.5rem;
+    padding: 0;
     border: none;
     border-radius: 50%;
-    background: rgba(0, 0, 0, 0.6);
+    background-color: rgba(0, 0, 0, 0.6);
     color: white;
-    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.75rem;
     line-height: 1;
-    font-size: 1rem;
+    cursor: pointer;
+    opacity: 0.85;
+    transition: opacity 0.15s, background-color 0.15s;
+  }
+
+  .attachment-remove:hover:not(:disabled) {
+    background-color: rgba(0, 0, 0, 0.85);
+    border: none;
+    opacity: 1;
   }
 
   .attachment.uploading {
