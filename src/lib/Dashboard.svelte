@@ -1,5 +1,11 @@
 <script lang="ts">
-  import { subscribeToUserBoards, createBoard, deleteBoard } from './firestoreService'
+  import {
+    subscribeToUserBoards,
+    createBoard,
+    deleteBoard,
+    leaveBoard,
+    migrateLegacyBoards,
+  } from './firestoreService'
   import { logout } from './authService'
   import { formatDate } from './dateUtils'
   import { toggleTheme, getTheme, subscribeToThemeChanges } from './themeService'
@@ -27,6 +33,7 @@
     const unsubscribe = subscribeToUserBoards(user.uid, (updatedBoards) => {
       boards = updatedBoards
     })
+    migrateLegacyBoards(user.uid).catch((err) => console.error('Board migration failed:', err))
 
     return () => unsubscribe()
   })
@@ -72,6 +79,23 @@
       } catch (err: unknown) {
         const errorMsg = err instanceof Error ? err.message : 'Failed to delete board'
         error = errorMsg
+      }
+    }
+  }
+
+  async function handleLeaveBoard(boardId: string, boardTitle: string): Promise<void> {
+    const confirmed = await showConfirm({
+      title: 'Leave Board',
+      message: `Leave "${boardTitle}"? You will need a new invite to get it back.`,
+      confirmText: 'Leave',
+      cancelText: 'Cancel',
+      isDangerous: true,
+    })
+    if (confirmed) {
+      try {
+        await leaveBoard(boardId)
+      } catch (err: unknown) {
+        error = err instanceof Error ? err.message : 'Failed to leave board'
       }
     }
   }
@@ -142,18 +166,28 @@
           <div class="board-card">
             <h3 class="board-title">{board.title}</h3>
             <p class="board-meta">
-              {board.appState.groups.length} groups · Created {formatDate(new Date(board.createdAt))}
+              {board.ownerId === user.uid ? 'Owner' : `Shared · ${board.members[user.uid]}`}
+              · Created {formatDate(new Date(board.createdAt))}
             </p>
             <div class="board-actions">
               <button onclick={() => onSelectBoard(board.id)} class="open-btn">
                 Open
               </button>
-              <button
-                onclick={() => handleDeleteBoard(board.id, board.title)}
-                class="delete-btn"
-              >
-                Delete
-              </button>
+              {#if board.ownerId === user.uid}
+                <button
+                  onclick={() => handleDeleteBoard(board.id, board.title)}
+                  class="delete-btn"
+                >
+                  Delete
+                </button>
+              {:else}
+                <button
+                  onclick={() => handleLeaveBoard(board.id, board.title)}
+                  class="delete-btn"
+                >
+                  Leave
+                </button>
+              {/if}
             </div>
           </div>
         {/each}

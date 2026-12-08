@@ -29,7 +29,12 @@ VITE_FIREBASE_APP_ID=...
 
 **Firebase Emulator:** Configured in `firebase.json` with Firestore on port 8080. Firestore offline persistence is enabled by default (see `src/lib/firebase.ts`).
 
-**Firestore Rules:** Defined in `firestore.rules`. Boards support owner/collaborator access control. No hard deletes allowed (use `archived` flag).
+**Firestore Rules:** Defined in `firestore.rules`. No hard deletes of boards (use `archived` flag). Data model:
+- `boards/{id}`: `ownerId`, `members` (map uid → `owner|editor|viewer`, used by rules), `memberIds` (same uids as a list, used by the dashboard `array-contains` query; keep both in sync).
+- `boards/{id}/groups/{groupId}`: one doc per task group (tasks embedded). `syncBoardGroups` writes only changed groups.
+- `invites/{boardId}_{lowercaseEmail}`: the invitee accepts by adding themselves to `members` (validated against the invite).
+- `users/{uid}` (private) and `profiles/{uid}` (public displayName/photoURL).
+- Legacy boards (`userId` + `appState`) are migrated client-side on dashboard/board load.
 
 ## Architecture
 

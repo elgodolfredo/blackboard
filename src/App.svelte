@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { AppState, TaskGroup } from './lib/types'
+  import type { AppState, Board, TaskGroup } from './lib/types'
   import type { User } from 'firebase/auth'
   import type { RouteState } from './lib/router'
   import TaskBoard from './lib/TaskBoard.svelte'
@@ -8,13 +8,15 @@
   import AppMenu from './lib/AppMenu.svelte'
   import ConfirmDialogContainer from './lib/ConfirmDialogContainer.svelte'
   import { subscribeToAuthState, logout } from './lib/authService'
-  import { subscribeToBoardUpdates, updateBoardState } from './lib/firestoreService'
+  import { subscribeToBoardUpdates, syncBoardGroups } from './lib/firestoreService'
   import { initRouter, subscribeToRouteChanges, navigateTo, updateAuthState } from './lib/router'
 
   let currentUser: User | null = $state(null)
   let routeState: RouteState = $state({ page: 'login' })
   let boardState: AppState = $state({ groups: [] })
-  let currentBoard: any = $state(null)
+  let currentBoard: Board | null = $state(null)
+  // Groups as last received from Firestore: writes are diffed against this
+  let syncedGroups: TaskGroup[] = []
   let unsubscribeBoard: (() => void) | null = $state(null)
   let routerInitialized = false
   let authLoading: boolean = $state(true)
@@ -30,11 +32,13 @@
           unsubscribeBoard()
         }
 
-        unsubscribeBoard = subscribeToBoardUpdates(state.boardId, (board) => {
-          if (board) {
-            currentBoard = board
-            boardState = board.appState
-          }
+        currentBoard = null
+        syncedGroups = []
+        boardState = { groups: [] }
+        unsubscribeBoard = subscribeToBoardUpdates(state.boardId, ({ board, groups }) => {
+          currentBoard = board
+          syncedGroups = groups
+          boardState = { groups }
         })
       } else if (state.page !== 'board' && unsubscribeBoard) {
         // Unsubscribe from board updates when leaving board page
@@ -87,7 +91,9 @@
   function handleUpdateBoardState(newState: AppState): void {
     boardState = newState
     if (routeState.boardId) {
-      updateBoardState(routeState.boardId, newState)
+      syncBoardGroups(routeState.boardId, syncedGroups, newState.groups).catch((err) =>
+        console.error('Failed to save board:', err)
+      )
     }
   }
 

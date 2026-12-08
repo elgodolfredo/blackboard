@@ -1,107 +1,181 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Helper functions
-    function isAuthenticated() {
-      return request.auth != null;
+
+    // ---------- helpers ----------
+    function signedIn() { return request.auth != null; }
+    function uid() { return request.auth.uid; }
+    function myEmail() { return request.auth.token.email.lower(); }
+    function incoming() { return request.resource.data; }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+
+    function boardData(boardId) {
+      return get(/databases/$(database)/documents/boards/$(boardId)).data;
+    }
+    // Role of the current user in a board, or null
+    function roleIn(b) { return b.get('members', {}).get(uid(), null); }
+    // Read access uses memberIds so dashboard `array-contains` queries are provable
+    function canRead(b)  { return signedIn() && uid() in b.get('memberIds', []); }
+    function canWrite(b) { return signedIn() && roleIn(b) in ['owner', 'editor']; }
+    function isOwner(b)  { return signedIn() && b.get('ownerId', null) == uid(); }
+
+    // Boards created before the members model (only have `userId`)
+    function isLegacyOwner(b) {
+      return signedIn() && !('members' in b) && b.get('userId', null) == uid();
     }
 
-    function isBoardOwner(bid) {
-      return isAuthenticated() && request.auth.uid == get(/databases/{database}/documents/boards/{bid}).data.userId;
+    // members (map uid -> role) and memberIds (list) must describe the same set
+    function membersConsistent(d) {
+      return d.members is map
+          && d.memberIds is list
+          && d.memberIds.toSet().size() == d.memberIds.size()
+          && d.memberIds.size() == d.members.size()
+          && d.members.keys().hasAll(d.memberIds)
+          && d.members.size() <= 100
+          && d.members.get(d.ownerId, null) == 'owner';
     }
 
-    // USERS COLLECTION
+    function validTitle(t) { return t is string && t.size() > 0 && t.size() <= 500; }
+
+    // ---------- users (private profile) ----------
     match /users/{userId} {
-      // Users can only read their own profile
-      allow read: if isAuthenticated() && request.auth.uid == userId;
-      
-      // Users can only create/update their own profile
-      allow write: if isAuthenticated() && request.auth.uid == userId && isValidUserProfile();
-      
-      // Validation function for user profile
-      function isValidUserProfile() {
-        let incoming = request.resource.data;
-        let existing = resource.data;
-        return incoming.uid == request.auth.uid &&
-               incoming.email is string &&
-               incoming.email.size() > 0 &&
-               incoming.displayName is string &&
-               incoming.displayName.size() > 0 &&
-               incoming.displayName.size() <= 255 &&
-               (incoming.photoURL == null || incoming.photoURL is string) &&
-               incoming.createdAt is number &&
-               incoming.updatedAt is number &&
-               incoming.updatedAt > existing.updatedAt;
-      }
-    }
-
-    // BOARDS COLLECTION
-    match /boards/{boardId} {
-      // Read: owner, collaborators, or public boards
-      allow read: if isAuthenticated() && 
-                     (isBoardOwner(boardId) || 
-                      get(/databases/{database}/documents/boards/{boardId}).data.visibility == 'public' ||
-                      request.auth.uid in get(/databases/{database}/documents/boards/{boardId}).data.get('collaborators', []));
-      
-      // Create: authenticated users can create boards
-      allow create: if isAuthenticated() && isValidBoardCreation();
-      
-      // Update: only owner or collaborators with correct role
-      allow update: if isAuthenticated() && isValidBoardUpdate();
-      
-      // Delete: not allowed (soft delete via archived flag)
+      allow read: if signedIn() && uid() == userId;
+      allow create, update: if signedIn() && uid() == userId
+        && incoming().keys().hasOnly(['email', 'displayName', 'photoURL', 'createdAt', 'updatedAt'])
+        && incoming().email == request.auth.token.email
+        && incoming().displayName is string
+        && incoming().displayName.size() <= 255
+        && (incoming().photoURL == null || incoming().photoURL is string)
+        && incoming().createdAt is number
+        && incoming().updatedAt is number;
       allow delete: if false;
+    }
 
-      function isValidBoardCreation() {
-        let data = request.resource.data;
-        return data.userId == request.auth.uid &&
-               data.title is string &&
-               data.title.size() > 0 &&
-               data.title.size() <= 500 &&
-               data.createdAt is number &&
-               data.updatedAt is number &&
-               data.appState is map &&
-               data.appState.groups is list &&
-               data.visibility == 'private' &&
-               data.collaborators is list &&
-               data.collaborators.size() == 0 &&
-               data.archived == false;
+    // ---------- profiles (public, minimal: shown to board members) ----------
+    match /profiles/{userId} {
+      allow read: if signedIn();
+      allow create, update: if signedIn() && uid() == userId
+        && incoming().keys().hasOnly(['displayName', 'photoURL'])
+        && incoming().displayName is string
+        && incoming().displayName.size() <= 255
+        && (incoming().photoURL == null || incoming().photoURL is string);
+      allow delete: if false;
+    }
+
+    // ---------- boards ----------
+    match /boards/{boardId} {
+      allow read: if canRead(resource.data) || isLegacyOwner(resource.data);
+
+      allow create: if signedIn()
+        && incoming().keys().hasOnly(['ownerId', 'title', 'createdAt', 'updatedAt', 'archived', 'members', 'memberIds'])
+        && incoming().ownerId == uid()
+        && incoming().members.keys().hasOnly([uid()])
+        && incoming().members[uid()] == 'owner'
+        && incoming().memberIds == [uid()]
+        && incoming().archived == false
+        && validTitle(incoming().title)
+        && incoming().createdAt is number
+        && incoming().updatedAt is number;
+
+      allow update: if signedIn() && (
+        migratingLegacy()
+        || (
+          incoming().ownerId == resource.data.ownerId
+          && incoming().createdAt == resource.data.createdAt
+          && incoming().updatedAt is number
+          && validTitle(incoming().title)
+          && incoming().archived is bool
+          && membersConsistent(incoming())
+          && (
+            // owner: title, archive, members and roles
+            isOwner(resource.data)
+            // editor: title only (updatedAt is bumped on every group write)
+            || (canWrite(resource.data) && changed().hasOnly(['title', 'updatedAt']))
+            // any non-owner member can leave the board
+            || leaving()
+            // accepting an invite: add myself with the invited role
+            || acceptingInvite(boardId)
+          )
+        )
+      );
+
+      allow delete: if false; // soft delete via `archived`
+
+      // Legacy owner converts { userId, appState, visibility, collaborators }
+      // into { ownerId, members, memberIds }. `appState` may stay until its
+      // groups are copied to the subcollection, then it is removed.
+      function migratingLegacy() {
+        return (isLegacyOwner(resource.data) || isOwner(resource.data))
+          && incoming().ownerId == uid()
+          && incoming().keys().hasOnly(['ownerId', 'title', 'createdAt', 'updatedAt', 'archived', 'members', 'memberIds', 'appState'])
+          && incoming().members.keys().hasOnly([uid()])
+          && incoming().members[uid()] == 'owner'
+          && incoming().memberIds == [uid()]
+          && incoming().createdAt == resource.data.createdAt;
       }
 
-      function isValidBoardUpdate() {
-        let newData = request.resource.data;
-        let oldData = resource.data;
-        let uid = request.auth.uid;
-        let isOwner = uid == oldData.userId;
-        let isCollaborator = uid in oldData.collaborators;
-        
-        return (isOwner || isCollaborator) &&
-               newData.userId == oldData.userId &&
-               newData.createdAt == oldData.createdAt &&
-               newData.title is string &&
-               newData.title.size() > 0 &&
-               newData.title.size() <= 500 &&
-               newData.updatedAt is number &&
-               newData.updatedAt > oldData.updatedAt &&
-               newData.appState is map &&
-               newData.appState.groups is list &&
-               newData.visibility in ['private', 'public', 'collaborative'] &&
-               newData.collaborators is list &&
-               newData.collaborators.size() <= 100 &&
-               newData.archived is bool &&
-               // Only owner can change visibility, collaborators, or archived
-               (
-                 isOwner || 
-                 (
-                   newData.visibility == oldData.visibility &&
-                   newData.collaborators == oldData.collaborators &&
-                   newData.archived == oldData.archived
-                 )
-               );
+      function leaving() {
+        return roleIn(resource.data) != null
+          && !isOwner(resource.data)
+          && changed().hasOnly(['members', 'memberIds', 'updatedAt'])
+          && incoming().members.keys().toSet()
+               == resource.data.members.keys().toSet().difference([uid()].toSet());
+      }
+
+      function acceptingInvite(boardId) {
+        let invitePath = /databases/$(database)/documents/invites/$(boardId + '_' + myEmail());
+        return request.auth.token.email_verified == true
+          && roleIn(resource.data) == null
+          && exists(invitePath)
+          && get(invitePath).data.role == incoming().members[uid()]
+          && changed().hasOnly(['members', 'memberIds', 'updatedAt'])
+          && incoming().members.diff(resource.data.members).addedKeys() == [uid()].toSet()
+          && incoming().members.diff(resource.data.members).changedKeys().size() == 0
+          && incoming().members.diff(resource.data.members).removedKeys().size() == 0;
+      }
+
+      // ---------- groups (one doc per task group) ----------
+      match /groups/{groupId} {
+        allow read: if canRead(boardData(boardId));
+        allow create, update: if canWrite(boardData(boardId))
+          && incoming().keys().hasOnly(['title', 'position', 'colorTheme', 'tasks', 'order', 'updatedAt', 'updatedBy'])
+          && incoming().title is string
+          && incoming().title.size() <= 500
+          && incoming().position is map
+          && incoming().colorTheme is string
+          && incoming().tasks is list
+          && incoming().tasks.size() <= 500
+          && incoming().order is number
+          && incoming().updatedAt is number
+          && incoming().updatedBy == uid();
+        allow delete: if canWrite(boardData(boardId));
       }
     }
 
-    // Catch-all deny
+    // ---------- invites (id = `${boardId}_${lowercaseEmail}`) ----------
+    match /invites/{inviteId} {
+      allow read: if signedIn() && (
+        resource.data.email == myEmail()
+        || resource.data.invitedBy == uid()
+        || isOwner(boardData(resource.data.boardId))
+      );
+      allow create: if signedIn()
+        && incoming().keys().hasOnly(['boardId', 'boardTitle', 'email', 'role', 'invitedBy', 'inviterName', 'createdAt'])
+        && inviteId == incoming().boardId + '_' + incoming().email
+        && incoming().email is string
+        && incoming().email == incoming().email.lower()
+        && incoming().role in ['editor', 'viewer']
+        && incoming().invitedBy == uid()
+        && incoming().createdAt is number
+        && isOwner(boardData(incoming().boardId));
+      allow update: if false;
+      // invitee deletes it when accepting/declining; owner deletes it to revoke
+      allow delete: if signedIn() && (
+        resource.data.email == myEmail()
+        || isOwner(boardData(resource.data.boardId))
+      );
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

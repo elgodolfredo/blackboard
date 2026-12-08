@@ -20,26 +20,36 @@ export interface AppState {
   groups: TaskGroup[]
 }
 
-export type BoardVisibility = 'private' | 'public' | 'collaborative'
+export type BoardRole = 'owner' | 'editor' | 'viewer'
 
-export type CollaboratorRole = 'editor' | 'viewer'
-
-export interface Collaborator {
-  uid: string
-  role: CollaboratorRole
-  addedAt: number
-}
+export type InviteRole = Exclude<BoardRole, 'owner'>
 
 export interface Board {
   id: string
-  userId: string
+  ownerId: string
   title: string
   createdAt: number
   updatedAt: number
-  appState: AppState
-  visibility: BoardVisibility
-  collaborators: Collaborator[]
   archived: boolean
+  members: Record<string, BoardRole>
+  memberIds: string[]
+}
+
+export interface Invite {
+  id: string
+  boardId: string
+  boardTitle: string
+  email: string
+  role: InviteRole
+  invitedBy: string
+  inviterName: string
+  createdAt: number
+}
+
+export interface PublicProfile {
+  uid: string
+  displayName: string
+  photoURL: string | null
 }
 
 export interface UserProfile {
