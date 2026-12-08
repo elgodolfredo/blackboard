@@ -4,7 +4,6 @@
     createBoard,
     deleteBoard,
     leaveBoard,
-    migrateLegacyBoards,
   } from './firestoreService'
   import { logout } from './authService'
   import { formatDate } from './dateUtils'
@@ -33,7 +32,6 @@
     const unsubscribe = subscribeToUserBoards(user.uid, (updatedBoards) => {
       boards = updatedBoards
     })
-    migrateLegacyBoards(user.uid).catch((err) => console.error('Board migration failed:', err))
 
     return () => unsubscribe()
   })

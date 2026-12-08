@@ -42,33 +42,7 @@ export const colorThemes: Record<ColorTheme, ColorConfig> = {
 }
 
 export function getColorForTheme(colorTheme: ColorTheme | undefined, appTheme: Theme): ColorConfig[keyof ColorConfig] {
-  // Default to 'white' if colorTheme is undefined (for migrating old data)
   const theme = colorTheme || 'white'
   const config = colorThemes[theme]
   return config[appTheme]
-}
-
-export function migrateOldColorFormat(group: any): ColorTheme {
-  // If group already has colorTheme, return it
-  if (group.colorTheme && group.colorTheme in colorThemes) {
-    return group.colorTheme
-  }
-
-  // If group has old backgroundColor/textColor, migrate to closest theme
-  if (group.backgroundColor && group.textColor) {
-    const bgLower = group.backgroundColor.toLowerCase()
-    
-    // Simple mapping of old colors to new themes
-    if (bgLower === '#ffffff') return 'white'
-    if (bgLower === '#ffe0e0') return 'red'
-    if (bgLower === '#ffe8cc') return 'orange'
-    if (bgLower === '#fffacc') return 'yellow'
-    if (bgLower === '#e0f0e0') return 'green'
-    if (bgLower === '#e0f0ff') return 'blue'
-    if (bgLower === '#e8e0ff') return 'purple'
-    if (bgLower === '#ffe0f0') return 'pink'
-  }
-
-  // Default fallback
-  return 'white'
 }

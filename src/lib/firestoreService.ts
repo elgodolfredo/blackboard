@@ -5,7 +5,6 @@ import {
   doc,
   FieldPath,
   getDoc,
-  getDocs,
   onSnapshot,
   orderBy,
   query,
@@ -18,7 +17,6 @@ import {
   type DocumentData,
 } from 'firebase/firestore'
 import { auth, db } from './firebase'
-import { migrateOldColorFormat } from './colorThemeService'
 import type {
   Board,
   BoardRole,
@@ -74,7 +72,7 @@ function toGroupDoc(group: TaskGroup, order: number): GroupDoc {
   return {
     title: group.title ?? '',
     position: { x: group.position?.x ?? 0, y: group.position?.y ?? 0 },
-    colorTheme: group.colorTheme || migrateOldColorFormat(group),
+    colorTheme: group.colorTheme || 'white',
     tasks: (group.tasks ?? []).map((t) => ({
       id: t.id,
       title: t.title ?? '',
@@ -91,7 +89,7 @@ function fromGroupDoc(id: string, data: DocumentData): TaskGroup & { order: numb
     id,
     title: data.title,
     position: data.position,
-    colorTheme: data.colorTheme || migrateOldColorFormat(data),
+    colorTheme: data.colorTheme || 'white',
     tasks: data.tasks ?? [],
     order: data.order ?? 0,
   }
@@ -127,13 +125,7 @@ export function subscribeToUserBoards(
   )
   return onSnapshot(
     q,
-    (snapshot) => {
-      callback(snapshot.docs.map((d) => toBoard(d.id, d.data())))
-      // Boards halfway through migration still carry `appState`
-      for (const d of snapshot.docs) {
-        if (d.data().appState) void finishGroupMigration(d.id, d.data().appState)
-      }
-    },
+    (snapshot) => callback(snapshot.docs.map((d) => toBoard(d.id, d.data()))),
     (err) => console.error('Boards subscription error:', err)
   )
 }
@@ -177,14 +169,7 @@ export function subscribeToBoardUpdates(
         emit()
         return
       }
-      const data = snapshot.data()
-      if (!data.members) {
-        // Legacy board: migrate it; the next snapshot will carry members
-        void migrateLegacyBoard(boardId, data)
-        return
-      }
-      board = toBoard(snapshot.id, data)
-      if (data.appState) void finishGroupMigration(boardId, data.appState)
+      board = toBoard(snapshot.id, snapshot.data())
       startGroups()
       emit()
     },
@@ -246,73 +231,6 @@ export async function updateBoardTitle(boardId: string, title: string): Promise<
 // Soft delete (archive). Only the owner can do this.
 export async function deleteBoard(boardId: string): Promise<void> {
   await updateDoc(doc(db, 'boards', boardId), { archived: true, updatedAt: Date.now() })
-}
-
-// ---------- legacy migration ----------
-// Old boards: { userId, appState: { groups }, visibility, collaborators }
-
-const migrating = new Set<string>()
-
-async function migrateLegacyBoard(boardId: string, data: DocumentData): Promise<void> {
-  const uid = auth.currentUser?.uid
-  if (!uid || data.userId !== uid || migrating.has(boardId)) return
-  migrating.add(boardId)
-  try {
-    await updateDoc(doc(db, 'boards', boardId), {
-      ownerId: uid,
-      members: { [uid]: 'owner' },
-      memberIds: [uid],
-      archived: data.archived ?? false,
-      updatedAt: Date.now(),
-      userId: deleteField(),
-      visibility: deleteField(),
-      collaborators: deleteField(),
-    })
-  } catch (err) {
-    console.error(`Failed to migrate board ${boardId}:`, err)
-  } finally {
-    migrating.delete(boardId)
-  }
-  // The groups are moved by finishGroupMigration once the board shows up
-  // (with members and appState) in the boards or board subscription.
-}
-
-async function finishGroupMigration(
-  boardId: string,
-  appState: { groups?: TaskGroup[] }
-): Promise<void> {
-  const key = `groups:${boardId}`
-  if (!auth.currentUser || migrating.has(key)) return
-  migrating.add(key)
-  try {
-    const uid = currentUid()
-    const now = Date.now()
-    const batch = writeBatch(db)
-    ;(appState.groups ?? []).forEach((group, i) => {
-      batch.set(doc(db, 'boards', boardId, 'groups', group.id), {
-        ...toGroupDoc(group, i),
-        updatedAt: now,
-        updatedBy: uid,
-      })
-    })
-    batch.update(doc(db, 'boards', boardId), { appState: deleteField(), updatedAt: now })
-    await batch.commit()
-  } catch (err) {
-    console.error(`Failed to migrate groups of board ${boardId}:`, err)
-  } finally {
-    migrating.delete(key)
-  }
-}
-
-// Migrate every legacy board owned by the user (they are invisible to the
-// memberIds query until migrated). Safe to call on every dashboard load.
-export async function migrateLegacyBoards(userId: string): Promise<void> {
-  const snapshot = await getDocs(query(collection(db, 'boards'), where('userId', '==', userId)))
-  await Promise.all(
-    snapshot.docs
-      .filter((d) => !d.data().members)
-      .map((d) => migrateLegacyBoard(d.id, d.data()))
-  )
 }
 
 // ---------- user profiles ----------

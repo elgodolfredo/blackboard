@@ -34,7 +34,6 @@ VITE_FIREBASE_APP_ID=...
 - `boards/{id}/groups/{groupId}`: one doc per task group (tasks embedded). `syncBoardGroups` writes only changed groups.
 - `invites/{boardId}_{lowercaseEmail}`: the invitee accepts by adding themselves to `members` (validated against the invite).
 - `users/{uid}` (private) and `profiles/{uid}` (public displayName/photoURL).
-- Legacy boards (`userId` + `appState`) are migrated client-side on dashboard/board load.
 
 ## Architecture
 

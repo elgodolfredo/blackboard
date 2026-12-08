@@ -19,11 +19,6 @@ service cloud.firestore {
     function canWrite(b) { return signedIn() && roleIn(b) in ['owner', 'editor']; }
     function isOwner(b)  { return signedIn() && b.get('ownerId', null) == uid(); }
 
-    // Boards created before the members model (only have `userId`)
-    function isLegacyOwner(b) {
-      return signedIn() && !('members' in b) && b.get('userId', null) == uid();
-    }
-
     // members (map uid -> role) and memberIds (list) must describe the same set
     function membersConsistent(d) {
       return d.members is map
@@ -64,7 +59,7 @@ service cloud.firestore {
 
     // ---------- boards ----------
     match /boards/{boardId} {
-      allow read: if canRead(resource.data) || isLegacyOwner(resource.data);
+      allow read: if canRead(resource.data);
 
       allow create: if signedIn()
         && incoming().keys().hasOnly(['ownerId', 'title', 'createdAt', 'updatedAt', 'archived', 'members', 'memberIds'])
@@ -77,42 +72,25 @@ service cloud.firestore {
         && incoming().createdAt is number
         && incoming().updatedAt is number;
 
-      allow update: if signedIn() && (
-        migratingLegacy()
-        || (
-          incoming().ownerId == resource.data.ownerId
-          && incoming().createdAt == resource.data.createdAt
-          && incoming().updatedAt is number
-          && validTitle(incoming().title)
-          && incoming().archived is bool
-          && membersConsistent(incoming())
-          && (
-            // owner: title, archive, members and roles
-            isOwner(resource.data)
-            // editor: title only (updatedAt is bumped on every group write)
-            || (canWrite(resource.data) && changed().hasOnly(['title', 'updatedAt']))
-            // any non-owner member can leave the board
-            || leaving()
-            // accepting an invite: add myself with the invited role
-            || acceptingInvite(boardId)
-          )
-        )
-      );
+      allow update: if signedIn()
+        && incoming().ownerId == resource.data.ownerId
+        && incoming().createdAt == resource.data.createdAt
+        && incoming().updatedAt is number
+        && validTitle(incoming().title)
+        && incoming().archived is bool
+        && membersConsistent(incoming())
+        && (
+          // owner: title, archive, members and roles
+          isOwner(resource.data)
+          // editor: title only (updatedAt is bumped on every group write)
+          || (canWrite(resource.data) && changed().hasOnly(['title', 'updatedAt']))
+          // any non-owner member can leave the board
+          || leaving()
+          // accepting an invite: add myself with the invited role
+          || acceptingInvite(boardId)
+        );
 
       allow delete: if false; // soft delete via `archived`
-
-      // Legacy owner converts { userId, appState, visibility, collaborators }
-      // into { ownerId, members, memberIds }. `appState` may stay until its
-      // groups are copied to the subcollection, then it is removed.
-      function migratingLegacy() {
-        return (isLegacyOwner(resource.data) || isOwner(resource.data))
-          && incoming().ownerId == uid()
-          && incoming().keys().hasOnly(['ownerId', 'title', 'createdAt', 'updatedAt', 'archived', 'members', 'memberIds', 'appState'])
-          && incoming().members.keys().hasOnly([uid()])
-          && incoming().members[uid()] == 'owner'
-          && incoming().memberIds == [uid()]
-          && incoming().createdAt == resource.data.createdAt;
-      }
 
       function leaving() {
         return roleIn(resource.data) != null
