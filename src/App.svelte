@@ -20,6 +20,12 @@
   let unsubscribeBoard: (() => void) | null = $state(null)
   let routerInitialized = false
   let authLoading: boolean = $state(true)
+  let canEditBoard: boolean = $derived.by(() => {
+    const user = currentUser as User | null
+    const board = currentBoard as Board | null
+    const role = user && board ? board.members[user.uid] : undefined
+    return role === 'owner' || role === 'editor'
+  })
 
   // Subscribe to route changes
   $effect(() => {
@@ -153,7 +159,13 @@
          onLogout={handleLogout} 
        />
      </div>
-     <TaskBoard appState={boardState} onUpdateState={handleUpdateBoardState} onUpdateGroupPosition={handleUpdatePosition} />
+     <TaskBoard
+       appState={boardState}
+       boardId={routeState.boardId ?? ''}
+       canEdit={canEditBoard}
+       onUpdateState={handleUpdateBoardState}
+       onUpdateGroupPosition={handleUpdatePosition}
+     />
    </div>
 {/if}
 

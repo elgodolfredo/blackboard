@@ -6,19 +6,22 @@
   import TaskItem from './TaskItem.svelte'
   import TaskModal from './TaskModal.svelte'
   import { showConfirm } from './confirmDialogService'
+  import { deleteTaskImages } from './storageService'
   import { dragHandleZone } from 'svelte-dnd-action'
   import { flip } from 'svelte/animate'
   import type { DndEvent } from 'svelte-dnd-action'
 
   interface Props {
     group: TaskGroupType
+    boardId: string
+    canEdit: boolean
     isBeingDragged: boolean
     onUpdateGroup: (group: TaskGroupType) => void
     onDeleteGroup: () => void
     onHeaderPointerDown?: (e: PointerEvent) => void
   }
 
-  let { group, isBeingDragged, onUpdateGroup, onDeleteGroup, onHeaderPointerDown }: Props = $props()
+  let { group, boardId, canEdit, isBeingDragged, onUpdateGroup, onDeleteGroup, onHeaderPointerDown }: Props = $props()
 
   let selectedTask: Task | null = $state(null)
   let isModalOpen: boolean = $state(false)
@@ -88,12 +91,14 @@
   }
 
   function handleDeleteTask(): void {
+    const deleted = group.tasks.find((t) => t.id === selectedTask?.id)
     const updatedGroup: TaskGroupType = {
       ...group,
       tasks: group.tasks.filter((t) => t.id !== selectedTask?.id),
     }
     onUpdateGroup(updatedGroup)
     handleCloseModal()
+    if (deleted) void deleteTaskImages([deleted])
   }
 
   function handleToggleComplete(taskId: string, completed: boolean): void {
@@ -304,6 +309,8 @@
 {#if selectedTask}
   <TaskModal
     task={selectedTask}
+    {boardId}
+    {canEdit}
     isOpen={isModalOpen}
     onClose={handleCloseModal}
     onUpdate={handleUpdateTask}

@@ -1,14 +1,17 @@
 <script lang="ts">
   import type { TaskGroup as TaskGroupType, AppState, TaskGroup } from './types'
   import TaskGroupComponent from './TaskGroup.svelte'
+  import { deleteTaskImages } from './storageService'
 
   interface Props {
     appState: AppState
+    boardId: string
+    canEdit: boolean
     onUpdateState: (state: AppState) => void
     onUpdateGroupPosition: (group: TaskGroup) => void;
   }
 
-  let { appState, onUpdateState, onUpdateGroupPosition }: Props = $props()
+  let { appState, boardId, canEdit, onUpdateState, onUpdateGroupPosition }: Props = $props()
 
   let draggedGroupId: string | null = $state(null)
   let dragOffset = $state({ x: 0, y: 0 })
@@ -191,8 +194,10 @@
   }
 
   function handleDeleteGroup(groupId: string): void {
+    const deleted = appState.groups.find((g) => g.id === groupId)
     const updatedGroups = appState.groups.filter((g) => g.id !== groupId)
     onUpdateState({ groups: updatedGroups })
+    if (deleted) void deleteTaskImages(deleted.tasks)
   }
 </script>
 
@@ -221,6 +226,8 @@
     >
       <TaskGroupComponent
         {group}
+        {boardId}
+        {canEdit}
         isBeingDragged={draggedGroupId === group.id}
         onUpdateGroup={(updatedGroup) =>
           handleUpdateGroup(group.id, updatedGroup)}

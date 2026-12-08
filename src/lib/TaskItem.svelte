@@ -34,6 +34,11 @@
   <button class="task-title" onclick={onClick}>
     {task.title}
   </button>
+  {#if task.attachments?.length}
+    <span class="attachment-count" title="{task.attachments.length} image(s)">
+      <i class="fas fa-paperclip"></i>{task.attachments.length}
+    </span>
+  {/if}
 </div>
 
 <style>
@@ -70,6 +75,15 @@
 
   .task-item.completed .task-title {
     text-decoration: line-through;
+    color: var(--text-secondary);
+  }
+
+  .attachment-count {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    font-size: 0.75rem;
     color: var(--text-secondary);
   }
 
